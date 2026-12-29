@@ -17,7 +17,11 @@ const ROOM_IDS = new Set(STOPPABLE_ROOM_IDS);
 const SPAWN_ROOM_ID_SET = new Set(SPAWN_ROOM_IDS);
 const STAT_IDS = STAT_DEFS.map((s) => s.id);
 const PORT = process.env.PORT || 8000;
-const ADMIN_PASSWORD = "0000";
+// Set ADMIN_PASSWORD on the server. "0000" is only for testing on a Windows PC;
+// anywhere else, admin login stays off until the setting exists.
+const ADMIN_PASSWORD =
+  process.env.ADMIN_PASSWORD ||
+  (process.platform === "win32" ? "0000" : require("crypto").randomBytes(32).toString("hex"));
 // The game never runs past round 6 — settlement's finish action ends the
 // game instead of advancing past this.
 const MAX_ROUND = 6;
