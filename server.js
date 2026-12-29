@@ -2,6 +2,7 @@ const fs = require("fs");
 const path = require("path");
 const http = require("http");
 const express = require("express");
+const { createHub } = require("./hub.js");
 const { WebSocketServer } = require("ws");
 const {
   FLOORS, STAT_DEFS, STAT_POINTS_TOTAL, DEFAULT_HEALTH, SPAWN_ROOM_IDS, STOPPABLE_ROOM_IDS, DEFAULT_POISON_DAMAGE_TABLE, DEFAULT_REVIVE_THRESHOLD, MULTI_FLOOR_ROOMS,
@@ -182,10 +183,9 @@ function loadState() {
   }
 }
 
+// Loaded again, and the countdown armed, only in the copy that owns the game
+// (see hub.js).
 let state = loadState();
-// A timer that was running when the server went down keeps its absolute
-// endsAt, so it either resumes cleanly or gets finalized as expired here.
-armTimerExpiry();
 let saveTimer = null;
 function saveState() {
   clearTimeout(saveTimer);
@@ -1047,12 +1047,20 @@ const wss = new WebSocketServer({ server, path: "/ws" });
 
 function broadcast() {
   const payload = JSON.stringify({ type: "state", state });
-  for (const client of wss.clients) {
+  for (const client of hub.clients) {
     if (client.readyState === 1) client.send(payload);
   }
 }
 
-wss.on("connection", (ws) => {
+// The host's proxy drops a WebSocket after 60 s of silence. These are
+// protocol-level pings: the browser answers them itself, so no page re-renders.
+setInterval(() => {
+  for (const client of wss.clients) {
+    if (client.readyState === 1) client.ping();
+  }
+}, 25000);
+
+function handleClient(ws) {
   ws.send(JSON.stringify({ type: "state", state }));
 
   ws.on("message", (data) => {
@@ -1785,7 +1793,18 @@ wss.on("connection", (ws) => {
     saveState();
     broadcast();
   });
+}
+
+const hub = createHub({
+  onElected() {
+    state = loadState();
+    // A timer that was running when the server went down keeps its absolute
+    // endsAt, so it either resumes cleanly or gets finalized as expired here.
+    armTimerExpiry();
+  },
+  onClient: handleClient,
 });
+wss.on("connection", hub.attach);
 
 server.listen(PORT, () => {
   console.log(`禁闭逃杀 game server listening on http://localhost:${PORT}`);
